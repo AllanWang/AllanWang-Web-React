@@ -1,229 +1,608 @@
-import { useEffect, useLayoutEffect, useReducer, useState } from 'react';
-import { hexToRgb, useTheme } from '@mui/material/styles';
+import { useEffect, useRef } from 'react';
+import { decomposeColor, useTheme } from '@mui/material/styles';
 import { Box } from '@mui/material';
-import { useRef } from 'react';
 import './PolygonAnimation.scss';
-import { createGrid, LineRef, LogoLine, PointBasic, PointData, updatePoints } from './PolygonAnimationData';
+import { createGrid, GridData, LineState } from './PolygonAnimationData';
 
-const autoProgress = true
-const springAnimDuration = 1200
+const LINE_STATES: readonly LineState[] = ['Line1', 'Line2', 'Line3', 'Line4'];
+const TOTAL_STAGES = LINE_STATES.length + 1; // 0 = Initial, 1..4 = Line1..Line4
+const AUTO_ADVANCE_MS = 1800;
 
-type WindowSize = {
-  readonly width: number,
-  readonly height: number
-}
+const TWO_PI = Math.PI * 2;
+const DOT_RADIUS_VIEWBOX = 0.1;
+const DOT_ALPHA_DEFAULT = 0.7;
+const DOT_ALPHA_ANCHORED = 0.1;
+const EDGE_WIDTH = 0.1;
+const EDGE_ALPHA = 0.1;
+const LOGO_WIDTH_ANCHORED = 0.8;
+const LOGO_ALPHA_ANCHORED = 0.5;
 
-type AnimationGridProps = {
-  readonly marginXRatio: number,
-  readonly marginYRatio: number,
-  readonly width: string
-  readonly height: string
-  readonly color: string
-  readonly colorAccent: string
-}
+// Cursor gravity settings (in 0..100 viewBox units)
+const GRAVITY_RADIUS = 20;
+const GRAVITY_RADIUS_SQ = GRAVITY_RADIUS * GRAVITY_RADIUS;
+const GRAVITY_STRENGTH = 0.52;
 
-function useWindowSize() {
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  useLayoutEffect(() => {
-    function updateSize() {
-      setSize({ width: window.innerWidth, height: window.innerHeight });
-    }
-    window.addEventListener('resize', updateSize);
-    updateSize();
-    return () => window.removeEventListener('resize', updateSize);
-  }, []);
-  return size;
-}
+type RGBA = readonly [number, number, number, number];
 
-/**
- * Convert hex to rgb if it starts with `#`
- * 
- * Mui function has no sanity checks for inputs, and I'm not convined that theme colors are always hex values.
- * 
- * https://github.com/mui/material-ui/blob/master/packages/mui-system/src/colorManipulator.js
- * https://github.com/mui/material-ui/blob/master/packages/mui-system/src/colorManipulator.test.js
- */
-function rgb(hex: string): string {
-  if (hex.startsWith('#')) return hexToRgb(hex)
-  return hex
-}
-
-function drawPoint(point: PointData): PointBasic {
-  const { logo } = point
-  if (logo) {
-    if (logo.anchored) {
-      return logo.anchor
-    }
+function parseColor(color: string): RGBA {
+  try {
+    const parsed = decomposeColor(color);
+    const [r, g, b, a] = parsed.values;
+    return [r, g, b, a ?? 1];
+  } catch {
+    return [0, 0, 0, 0.6];
   }
-  return point.draw ?? point.orig
+}
+
+function rgbaString(color: RGBA, alphaMultiplier: number): string {
+  const alpha = Math.max(0, Math.min(1, color[3] * alphaMultiplier));
+  return `rgba(${color[0]}, ${color[1]}, ${color[2]}, ${alpha.toFixed(4)})`;
+}
+
+function lerpColorString(from: RGBA, to: RGBA, t: number, alphaMultiplier: number): string {
+  const r = Math.round(from[0] + (to[0] - from[0]) * t);
+  const g = Math.round(from[1] + (to[1] - from[1]) * t);
+  const b = Math.round(from[2] + (to[2] - from[2]) * t);
+  const baseA = from[3] + (to[3] - from[3]) * t;
+  const alpha = Math.max(0, Math.min(1, baseA * alphaMultiplier));
+  return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(4)})`;
+}
+
+type AnimationEngine = {
+  readonly svgSize: number;
+  readonly minDelta: number;
+  readonly driftAmp: number;
+  readonly pointCount: number;
+  readonly origX: Float32Array;
+  readonly origY: Float32Array;
+  readonly curX: Float32Array;
+  readonly curY: Float32Array;
+  readonly anchorX: Float32Array;
+  readonly anchorY: Float32Array;
+  readonly pointLineIdx: Int8Array;
+  readonly phaseX: Float32Array;
+  readonly phaseY: Float32Array;
+  readonly speedX: Float32Array;
+  readonly speedY: Float32Array;
+  readonly dotAlpha: Float32Array;
+  readonly edgeP1: Uint16Array;
+  readonly edgeP2: Uint16Array;
+  readonly logoLinePointIds: Uint16Array[];
+  readonly lineProgress: Float32Array;
+};
+
+function createAnimationEngine(grid: GridData): AnimationEngine {
+  const pointCount = grid.points.length;
+  const origX = new Float32Array(pointCount);
+  const origY = new Float32Array(pointCount);
+  const curX = new Float32Array(pointCount);
+  const curY = new Float32Array(pointCount);
+  const anchorX = new Float32Array(pointCount);
+  const anchorY = new Float32Array(pointCount);
+  const pointLineIdx = new Int8Array(pointCount);
+  const phaseX = new Float32Array(pointCount);
+  const phaseY = new Float32Array(pointCount);
+  const speedX = new Float32Array(pointCount);
+  const speedY = new Float32Array(pointCount);
+  const dotAlpha = new Float32Array(pointCount);
+
+  for (let i = 0; i < pointCount; i++) {
+    const pt = grid.points[i];
+    origX[i] = pt.orig.x;
+    origY[i] = pt.orig.y;
+    curX[i] = pt.draw?.x ?? pt.orig.x;
+    curY[i] = pt.draw?.y ?? pt.orig.y;
+    dotAlpha[i] = DOT_ALPHA_DEFAULT;
+
+    if (pt.logo) {
+      pointLineIdx[i] = LINE_STATES.indexOf(pt.logo.lineState);
+      anchorX[i] = pt.logo.anchor.x;
+      anchorY[i] = pt.logo.anchor.y;
+    } else {
+      pointLineIdx[i] = -1;
+    }
+
+    phaseX[i] = Math.random() * TWO_PI;
+    phaseY[i] = Math.random() * TWO_PI;
+    speedX[i] = 0.45 + Math.random() * 0.4;
+    speedY[i] = 0.45 + Math.random() * 0.4;
+  }
+
+  const activeEdges = grid.paths.filter((edge) => !edge.ignore);
+  const edgeP1 = new Uint16Array(activeEdges.length);
+  const edgeP2 = new Uint16Array(activeEdges.length);
+  for (let i = 0; i < activeEdges.length; i++) {
+    edgeP1[i] = activeEdges[i].p1Id;
+    edgeP2[i] = activeEdges[i].p2Id;
+  }
+
+  const logoLinePointIds = LINE_STATES.map((state) => {
+    const line = grid.logoLines.get(state);
+    if (!line) return new Uint16Array(0);
+    return Uint16Array.from(line.points, (p) => p.id);
+  });
+
+  return {
+    svgSize: grid.svgSize,
+    minDelta: grid.minDelta,
+    driftAmp: grid.noiseRange * 0.45,
+    pointCount,
+    origX,
+    origY,
+    curX,
+    curY,
+    anchorX,
+    anchorY,
+    pointLineIdx,
+    phaseX,
+    phaseY,
+    speedX,
+    speedY,
+    dotAlpha,
+    edgeP1,
+    edgeP2,
+    logoLinePointIds,
+    lineProgress: new Float32Array(LINE_STATES.length),
+  };
 }
 
 /**
- * Wrapper around svg animation.
- * 
- * Note that the svg is drawn in a 1:1 view box.
- * Our intention here is to have this fill the viewport, which means that we'll scale the svg
- * to the largest of width/height, then trim the necessary sides to shrink it to the view box size
+ * Interactive Delaunay polygon mesh that gently drifts, responds subtly to cursor gravity,
+ * and forms the W logo across stages on click (with gentle initial auto-progression).
+ *
+ * Rendered on a single HiDPI 2D canvas with batched draw calls and flat typed arrays
+ * to avoid animating ~1,460 SVG DOM nodes on the main thread.
  */
 export default function PolygonAnimation() {
-  const containerRef = useRef<HTMLInputElement>(null);
-  const size: WindowSize = useWindowSize();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const theme = useTheme();
 
-  const el = containerRef.current
+  const colorsRef = useRef<{ base: RGBA; accent: RGBA }>({
+    base: parseColor(theme.palette.text.secondary),
+    accent: parseColor(theme.palette.primary.main),
+  });
+  colorsRef.current = {
+    base: parseColor(theme.palette.text.secondary),
+    accent: parseColor(theme.palette.primary.main),
+  };
 
-  // Ref width should be window.innerWidth - offsets - scrollbar
-  // However, since that's more work, we'll just let the html element expand to match parent
-  // and use its client width
-  const refWidth = el?.clientWidth ?? 0
-  // const refWidth = size.width - (el?.offsetLeft ?? 0) - 20
-  const refHeight = size.height - (el?.offsetTop ?? 0)
-
-  const svgSizePx = Math.max(refWidth, refHeight)
-  const marginX = (refWidth - svgSizePx) / 2
-  const marginY = (refHeight - svgSizePx) / 2
-
-  const animationGridProps: AnimationGridProps = {
-    marginXRatio: -marginX / svgSizePx,
-    marginYRatio: -marginY / svgSizePx,
-    width: `${svgSizePx}px`,
-    height: `${svgSizePx}px`,
-    color: rgb(theme.palette.text.secondary),
-    colorAccent: rgb(theme.palette.primary.main)
-  }
-
-  return (
-    <Box ref={containerRef} sx={{
-      // width: `${refWidth}px`,
-      height: `${refHeight}px`,
-      overflow: 'hidden'
-    }}>
-      {/* <p>ViewPort {size.width}px / {size.height}px; Container {refWidth}px / {refHeight}px</p> */}
-      <Box sx={{
-        marginX: `${marginX}px`,
-        marginY: `${marginY}px`,
-        width: `${svgSizePx}px`,
-        height: `${svgSizePx}px`
-      }}>
-        <AnimationGrid {...animationGridProps} />
-      </Box>
-    </Box>
-  )
-}
-
-function AnimationGrid(props: AnimationGridProps) {
-
-  const [grid, dispatchGrid] = useReducer(updatePoints, null, createGrid)
+  const advanceStageRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-    if (!autoProgress) return
-    // Interval used as final state results in no state change
-    // We still want timer to cancel in case user requests an animation restart
-    const timer = setInterval(() => {
-      dispatchGrid(null)
-    }, springAnimDuration * 2);
-    return () => clearTimeout(timer);
-  }, [grid.state])
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
 
-  const style: {} = {
-    '--svg-color': props.color,
-    '--svg-accent-color': props.colorAccent,
-    '--svg-anim-duration': `${springAnimDuration / 1000}s`
-  }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
-  const marginBoundX = props.marginXRatio * grid.svgSize - 5
-  const marginBoundY = props.marginYRatio * grid.svgSize - 5
+    const engine = createAnimationEngine(createGrid());
+    const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let reducedMotion = reducedMotionQuery?.matches ?? false;
 
-  function shouldDraw(point: PointBasic): boolean {
-    return point.x > marginBoundX
-      && grid.svgSize - point.x > marginBoundX
-      && point.y > marginBoundY
-      && grid.svgSize - point.y > marginBoundY
-  }
+    let stage = reducedMotion ? TOTAL_STAGES - 1 : 0;
+    let manualControl = reducedMotion;
+    let autoTimer: number | null = null;
 
-  function Path(id: string, points: PointBasic[], className?: string) {
-    let d = ""
-    for (const p of points) {
-      if (d.length === 0) d = `M${p.x} ${p.y}`
-      else d = `${d} L${p.x} ${p.y}`
+    // Viewport & viewBox mapping
+    let width = 0;
+    let height = 0;
+    let dpr = 1;
+    let scale = 1;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    // Pre-culled indices rebuilt only on resize
+    let visiblePoints = new Uint16Array(0);
+    let visibleEdges = new Uint16Array(0);
+
+    // Cursor gravity state (mutated directly by pointer events, zero React renders)
+    let pointerX = 0;
+    let pointerY = 0;
+    let pointerActive = false;
+    let gravityWeight = 0;
+
+    // Lifecycle & visibility pausing
+    let isInView = true;
+    let isPageVisible = !document.hidden;
+    let rafId: number | null = null;
+    let lastFrameTime = 0;
+    let elapsed = 0;
+
+    function rebuildCulling() {
+      if (scale <= 0) return;
+      const buffer = engine.minDelta * 2;
+      const minX = -offsetX / scale - buffer;
+      const maxX = (width - offsetX) / scale + buffer;
+      const minY = -offsetY / scale - buffer;
+      const maxY = (height - offsetY) / scale + buffer;
+
+      const visibleMask = new Uint8Array(engine.pointCount);
+      const visPts: number[] = [];
+
+      for (let i = 0; i < engine.pointCount; i++) {
+        const x = engine.origX[i];
+        const y = engine.origY[i];
+        if (
+          engine.pointLineIdx[i] >= 0 ||
+          (x >= minX && x <= maxX && y >= minY && y <= maxY)
+        ) {
+          visibleMask[i] = 1;
+          visPts.push(i);
+        }
+      }
+
+      const visEdges: number[] = [];
+      for (let e = 0; e < engine.edgeP1.length; e++) {
+        if (visibleMask[engine.edgeP1[e]] || visibleMask[engine.edgeP2[e]]) {
+          visEdges.push(e);
+        }
+      }
+
+      visiblePoints = Uint16Array.from(visPts);
+      visibleEdges = Uint16Array.from(visEdges);
     }
 
-    const key = `path-${id}`
-
-    const lineProps = {
-      key,
-      className: key.concat(className ? ' ' + className : ''),
-      d
+    function snapToCurrentStage() {
+      for (let l = 0; l < LINE_STATES.length; l++) {
+        engine.lineProgress[l] = l < stage ? 1 : 0;
+      }
+      for (let i = 0; i < engine.pointCount; i++) {
+        const lineIdx = engine.pointLineIdx[i];
+        const anchored = lineIdx >= 0 && lineIdx < stage;
+        engine.curX[i] = anchored ? engine.anchorX[i] : engine.origX[i];
+        engine.curY[i] = anchored ? engine.anchorY[i] : engine.origY[i];
+        engine.dotAlpha[i] = anchored ? DOT_ALPHA_ANCHORED : DOT_ALPHA_DEFAULT;
+      }
     }
 
-    // return null
-    return <path {...lineProps} />
-  }
+    function drawFrame() {
+      if (!ctx || width <= 0 || height <= 0) return;
 
-  function Point(point: PointData) {
-    if (point.ignore) return null
+      const { base, accent } = colorsRef.current;
 
-    const p = drawPoint(point)
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas!.width, canvas!.height);
 
-    if (!shouldDraw(p)) return null
+      // Map 0..100 viewBox space directly onto the HiDPI canvas
+      ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * offsetX, dpr * offsetY);
 
-    const key = `circle-${point.id}`
+      // 1. Batched background Delaunay edges (1 draw call)
+      ctx.beginPath();
+      ctx.lineWidth = EDGE_WIDTH;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = rgbaString(base, EDGE_ALPHA);
+      for (let k = 0; k < visibleEdges.length; k++) {
+        const e = visibleEdges[k];
+        const p1 = engine.edgeP1[e];
+        const p2 = engine.edgeP2[e];
+        ctx.moveTo(engine.curX[p1], engine.curY[p1]);
+        ctx.lineTo(engine.curX[p2], engine.curY[p2]);
+      }
+      ctx.stroke();
 
-    const circleProps = {
-      key,
-      className: key.concat(point.logo?.anchored ? ' anchored' : ''),
-      cx: p.x,
-      cy: p.y,
+      // 2. Batched unanchored dots (1 draw call) + settled anchored dots (1 draw call)
+      const dotRadius = Math.max(DOT_RADIUS_VIEWBOX, 0.8 / scale);
+
+      ctx.beginPath();
+      ctx.fillStyle = rgbaString(base, DOT_ALPHA_DEFAULT);
+      let hasSettledAnchoredDots = false;
+      let hasTransitioningDots = false;
+
+      for (let k = 0; k < visiblePoints.length; k++) {
+        const i = visiblePoints[k];
+        const alpha = engine.dotAlpha[i];
+        if (alpha >= DOT_ALPHA_DEFAULT - 0.015) {
+          const x = engine.curX[i];
+          const y = engine.curY[i];
+          ctx.moveTo(x + dotRadius, y);
+          ctx.arc(x, y, dotRadius, 0, TWO_PI);
+        } else if (alpha <= DOT_ALPHA_ANCHORED + 0.015) {
+          hasSettledAnchoredDots = true;
+        } else {
+          hasTransitioningDots = true;
+        }
+      }
+      ctx.fill();
+
+      if (hasSettledAnchoredDots) {
+        ctx.beginPath();
+        ctx.fillStyle = rgbaString(base, DOT_ALPHA_ANCHORED);
+        for (let k = 0; k < visiblePoints.length; k++) {
+          const i = visiblePoints[k];
+          if (engine.dotAlpha[i] <= DOT_ALPHA_ANCHORED + 0.015) {
+            const x = engine.curX[i];
+            const y = engine.curY[i];
+            ctx.moveTo(x + dotRadius, y);
+            ctx.arc(x, y, dotRadius, 0, TWO_PI);
+          }
+        }
+        ctx.fill();
+      }
+
+      if (hasTransitioningDots) {
+        for (let k = 0; k < visiblePoints.length; k++) {
+          const i = visiblePoints[k];
+          const alpha = engine.dotAlpha[i];
+          if (alpha > DOT_ALPHA_ANCHORED + 0.015 && alpha < DOT_ALPHA_DEFAULT - 0.015) {
+            const x = engine.curX[i];
+            const y = engine.curY[i];
+            ctx.beginPath();
+            ctx.fillStyle = rgbaString(base, alpha);
+            ctx.arc(x, y, dotRadius, 0, TWO_PI);
+            ctx.fill();
+          }
+        }
+      }
+
+      // 3. W logo polylines (4 draw calls)
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let l = 0; l < LINE_STATES.length; l++) {
+        const pts = engine.logoLinePointIds[l];
+        if (pts.length < 2) continue;
+        const p = engine.lineProgress[l];
+        const isInner = l === 1 || l === 2;
+        const lineWidth = EDGE_WIDTH + (LOGO_WIDTH_ANCHORED - EDGE_WIDTH) * p;
+        const lineAlpha = EDGE_ALPHA + (LOGO_ALPHA_ANCHORED - EDGE_ALPHA) * p;
+
+        ctx.beginPath();
+        ctx.lineWidth = lineWidth;
+        ctx.strokeStyle = isInner
+          ? lerpColorString(base, accent, p, lineAlpha)
+          : rgbaString(base, lineAlpha);
+
+        const first = pts[0];
+        ctx.moveTo(engine.curX[first], engine.curY[first]);
+        for (let j = 1; j < pts.length; j++) {
+          const id = pts[j];
+          ctx.lineTo(engine.curX[id], engine.curY[id]);
+        }
+        ctx.stroke();
+      }
     }
 
-    return <circle {...circleProps} />
-  }
+    function step(now: number) {
+      rafId = null;
+      if (!isInView || !isPageVisible || reducedMotion) return;
 
-  function Line(line: LineRef) {
-    if (line.ignore) return null
+      const dt = lastFrameTime === 0 ? 0.016 : Math.min((now - lastFrameTime) / 1000, 0.05);
+      lastFrameTime = now;
+      elapsed += dt;
 
-    const { p1Id, p2Id } = line
-    const point1 = grid.points[p1Id]
-    const point2 = grid.points[p2Id]
-    const p1 = drawPoint(point1)
-    const p2 = drawPoint(point2)
+      // Smoothly fade cursor gravity weight in/out on pointer enter/leave
+      const targetGravity = pointerActive ? 1 : 0;
+      gravityWeight += (targetGravity - gravityWeight) * (1 - Math.exp(-8 * dt));
+      if (gravityWeight < 0.001 && !pointerActive) gravityWeight = 0;
 
-    if (!shouldDraw(p1) && !shouldDraw(p2)) return null
+      const ambientLerp = 1 - Math.exp(-4.2 * dt);
+      const anchorLerp = 1 - Math.exp(-5.0 * dt);
+      const lineLerp = 1 - Math.exp(-4.5 * dt);
+      const alphaLerp = 1 - Math.exp(-5.0 * dt);
 
-    const key = `line-${p1Id}-${p2Id}`
+      for (let l = 0; l < LINE_STATES.length; l++) {
+        const target = l < stage ? 1 : 0;
+        engine.lineProgress[l] += (target - engine.lineProgress[l]) * lineLerp;
+      }
 
-    const lineProps = {
-      key,
-      className: key,
-      d: `M${p1.x} ${p1.y} L${p2.x} ${p2.y}`,
+      const applyGravity = gravityWeight > 0.001;
+      const driftAmp = engine.driftAmp;
+
+      for (let k = 0; k < visiblePoints.length; k++) {
+        const i = visiblePoints[k];
+        const lineIdx = engine.pointLineIdx[i];
+        const anchored = lineIdx >= 0 && lineIdx < stage;
+
+        if (anchored) {
+          engine.curX[i] += (engine.anchorX[i] - engine.curX[i]) * anchorLerp;
+          engine.curY[i] += (engine.anchorY[i] - engine.curY[i]) * anchorLerp;
+          engine.dotAlpha[i] += (DOT_ALPHA_ANCHORED - engine.dotAlpha[i]) * alphaLerp;
+        } else {
+          let tx =
+            engine.origX[i] +
+            Math.sin(elapsed * engine.speedX[i] + engine.phaseX[i]) * driftAmp;
+          let ty =
+            engine.origY[i] +
+            Math.cos(elapsed * engine.speedY[i] + engine.phaseY[i]) * driftAmp;
+
+          if (applyGravity) {
+            const dx = pointerX - tx;
+            const dy = pointerY - ty;
+            const distSq = dx * dx + dy * dy;
+            if (distSq < GRAVITY_RADIUS_SQ && distSq > 0.0001) {
+              const dist = Math.sqrt(distSq);
+              const falloff = 1 - dist / GRAVITY_RADIUS;
+              const pull = falloff * falloff * GRAVITY_STRENGTH * gravityWeight;
+              tx += dx * pull;
+              ty += dy * pull;
+            }
+          }
+
+          engine.curX[i] += (tx - engine.curX[i]) * ambientLerp;
+          engine.curY[i] += (ty - engine.curY[i]) * ambientLerp;
+          engine.dotAlpha[i] += (DOT_ALPHA_DEFAULT - engine.dotAlpha[i]) * alphaLerp;
+        }
+      }
+
+      drawFrame();
+      rafId = window.requestAnimationFrame(step);
     }
 
-    return <path {...lineProps} />
-  }
+    function startLoop() {
+      if (reducedMotion) {
+        snapToCurrentStage();
+        drawFrame();
+        return;
+      }
+      if (rafId === null && isInView && isPageVisible) {
+        lastFrameTime = 0;
+        rafId = window.requestAnimationFrame(step);
+      }
+    }
 
-  function LogoLine(logoLine: LogoLine) {
-    const { lineState, anchored, points } = logoLine
-    const path = points.map(p => anchored ? p.anchor : drawPoint(grid.points[p.id]))
-    return Path(`logo-${lineState}`, path, lineState.concat(anchored ? ' anchored' : ''))
-  }
+    function stopLoop() {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    }
+
+    function stopAutoAdvance() {
+      if (autoTimer !== null) {
+        window.clearInterval(autoTimer);
+        autoTimer = null;
+      }
+    }
+
+    function startAutoAdvance() {
+      if (manualControl || reducedMotion || autoTimer !== null) return;
+      autoTimer = window.setInterval(() => {
+        if (!isInView || !isPageVisible || manualControl) return;
+        if (stage < TOTAL_STAGES - 1) {
+          stage += 1;
+        } else {
+          stopAutoAdvance();
+        }
+      }, AUTO_ADVANCE_MS);
+    }
+
+    function updateSize() {
+      const nextHeight = Math.max(0, window.innerHeight - container!.offsetTop);
+      container!.style.height = `${nextHeight}px`;
+
+      const nextWidth = container!.clientWidth;
+      if (nextWidth <= 0 || nextHeight <= 0) return;
+
+      width = nextWidth;
+      height = nextHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      canvas!.width = Math.round(width * dpr);
+      canvas!.height = Math.round(height * dpr);
+      canvas!.style.width = `${width}px`;
+      canvas!.style.height = `${height}px`;
+
+      const svgSizePx = Math.max(width, height);
+      scale = svgSizePx / engine.svgSize;
+      offsetX = (width - svgSizePx) / 2;
+      offsetY = (height - svgSizePx) / 2;
+
+      rebuildCulling();
+      if (reducedMotion) {
+        snapToCurrentStage();
+      }
+      drawFrame();
+    }
+
+    advanceStageRef.current = () => {
+      manualControl = true;
+      stopAutoAdvance();
+      stage = (stage + 1) % TOTAL_STAGES;
+      if (reducedMotion) {
+        snapToCurrentStage();
+        drawFrame();
+      }
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch' || scale <= 0) return;
+      const rect = canvas.getBoundingClientRect();
+      pointerX = (e.clientX - rect.left - offsetX) / scale;
+      pointerY = (e.clientY - rect.top - offsetY) / scale;
+      pointerActive = true;
+    };
+
+    const handlePointerLeave = () => {
+      pointerActive = false;
+    };
+
+    const handleVisibilityChange = () => {
+      isPageVisible = !document.hidden;
+      if (isPageVisible) {
+        startLoop();
+      } else {
+        stopLoop();
+      }
+    };
+
+    const handleReducedMotionChange = (e: MediaQueryListEvent) => {
+      reducedMotion = e.matches;
+      if (reducedMotion) {
+        stopLoop();
+        stopAutoAdvance();
+        stage = TOTAL_STAGES - 1;
+        snapToCurrentStage();
+        drawFrame();
+      } else {
+        startLoop();
+      }
+    };
+
+    const resizeObserver = new ResizeObserver(updateSize);
+    resizeObserver.observe(container);
+    window.addEventListener('resize', updateSize, { passive: true });
+
+    const intersectionObserver = new IntersectionObserver(
+      (entries) => {
+        isInView = entries[0]?.isIntersecting ?? true;
+        if (isInView) {
+          startLoop();
+        } else {
+          stopLoop();
+        }
+      },
+      { threshold: 0 }
+    );
+    intersectionObserver.observe(container);
+
+    canvas.addEventListener('pointermove', handlePointerMove, { passive: true });
+    canvas.addEventListener('pointerleave', handlePointerLeave, { passive: true });
+    canvas.addEventListener('pointercancel', handlePointerLeave, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    reducedMotionQuery?.addEventListener?.('change', handleReducedMotionChange);
+
+    updateSize();
+    startLoop();
+    startAutoAdvance();
+
+    return () => {
+      stopLoop();
+      stopAutoAdvance();
+      resizeObserver.disconnect();
+      intersectionObserver.disconnect();
+      window.removeEventListener('resize', updateSize);
+      canvas.removeEventListener('pointermove', handlePointerMove);
+      canvas.removeEventListener('pointerleave', handlePointerLeave);
+      canvas.removeEventListener('pointercancel', handlePointerLeave);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      reducedMotionQuery?.removeEventListener?.('change', handleReducedMotionChange);
+    };
+  }, []);
 
   return (
-    <svg style={style} className="svg-grid" viewBox={`0 0 ${grid.svgSize} ${grid.svgSize}`} onClick={(e) => {
-      if (grid.state === 'Final' && e.detail === 1) {
-        dispatchGrid('Initial')
-      } else if (!autoProgress) {
-        dispatchGrid(null)
-      }
-    }}>
-      {
-        grid.points.map(Point)
-      }
-      {
-        grid.paths.map(Line)
-      }
-      {
-        Array.from(grid.logoLines.values(), LogoLine)
-      }
-    </svg>
-  )
+    <Box
+      ref={containerRef}
+      className="polygon-animation-container"
+      sx={{
+        width: '100%',
+        overflow: 'hidden',
+      }}
+    >
+      <canvas
+        ref={canvasRef}
+        className="polygon-animation-canvas"
+        role="button"
+        tabIndex={0}
+        aria-label="Interactive geometric background — click to advance W logo animation stages"
+        onClick={() => advanceStageRef.current()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            advanceStageRef.current();
+          }
+        }}
+      />
+    </Box>
+  );
 }
