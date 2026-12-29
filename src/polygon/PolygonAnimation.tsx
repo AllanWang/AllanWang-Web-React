@@ -24,6 +24,10 @@ const GRAVITY_MAX_OFFSET = 0.2; // Max distance a vertex shifts toward cursor (~
 // Peak of u * (1 - u)^2 is 4/27 at u = 1/3, so 27/4 normalizes the peak to GRAVITY_MAX_OFFSET
 const GRAVITY_PULL_SCALE = (6.75 * GRAVITY_MAX_OFFSET) / GRAVITY_RADIUS;
 
+// Mobile long-press-to-drag gravity settings
+const LONG_PRESS_MS = 300;
+const LONG_PRESS_MOVE_SLOP_SQ = 8 * 8;
+
 type RGBA = readonly [number, number, number, number];
 
 function parseColor(color: string): RGBA {
@@ -512,7 +516,58 @@ export default function PolygonAnimation() {
       drawFrame();
     }
 
+    let touchTimer: number | null = null;
+    let touchId: number | null = null;
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchGravityActive = false;
+    let suppressNextClick = false;
+    let suppressClickTimer: number | null = null;
+
+    function updatePointerFromClient(clientX: number, clientY: number) {
+      if (scale <= 0) return;
+      const rect = canvas!.getBoundingClientRect();
+      pointerX = (clientX - rect.left - offsetX) / scale;
+      pointerY = (clientY - rect.top - offsetY) / scale;
+    }
+
+    function clearTouchTimer() {
+      if (touchTimer !== null) {
+        window.clearTimeout(touchTimer);
+        touchTimer = null;
+      }
+    }
+
+    function clearSuppressClickTimer() {
+      if (suppressClickTimer !== null) {
+        window.clearTimeout(suppressClickTimer);
+        suppressClickTimer = null;
+      }
+    }
+
+    function endTouchGravity() {
+      clearTouchTimer();
+      touchId = null;
+      if (touchGravityActive) {
+        touchGravityActive = false;
+        pointerActive = false;
+        canvas!.style.touchAction = '';
+        // Suppress the trailing synthetic click fired on finger lift after a long press
+        suppressNextClick = true;
+        clearSuppressClickTimer();
+        suppressClickTimer = window.setTimeout(() => {
+          suppressNextClick = false;
+          suppressClickTimer = null;
+        }, 400);
+      }
+    }
+
     advanceStageRef.current = () => {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        clearSuppressClickTimer();
+        return;
+      }
       manualControl = true;
       stopAutoAdvance();
       stage = (stage + 1) % TOTAL_STAGES;
@@ -524,14 +579,80 @@ export default function PolygonAnimation() {
 
     const handlePointerMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch' || scale <= 0) return;
-      const rect = canvas.getBoundingClientRect();
-      pointerX = (e.clientX - rect.left - offsetX) / scale;
-      pointerY = (e.clientY - rect.top - offsetY) / scale;
+      updatePointerFromClient(e.clientX, e.clientY);
       pointerActive = true;
     };
 
-    const handlePointerLeave = () => {
+    const handlePointerLeave = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
       pointerActive = false;
+    };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        endTouchGravity();
+        return;
+      }
+      const touch = e.touches[0];
+      touchId = touch.identifier;
+      touchStartX = touch.clientX;
+      touchStartY = touch.clientY;
+      touchGravityActive = false;
+      clearTouchTimer();
+
+      touchTimer = window.setTimeout(() => {
+        touchTimer = null;
+        if (touchId === null) return;
+        touchGravityActive = true;
+        suppressNextClick = true;
+        canvas.style.touchAction = 'none';
+        updatePointerFromClient(touchStartX, touchStartY);
+        pointerActive = true;
+        navigator.vibrate?.(10);
+      }, LONG_PRESS_MS);
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (touchId === null) return;
+      let activeTouch: Touch | null = null;
+      for (let i = 0; i < e.touches.length; i++) {
+        if (e.touches[i].identifier === touchId) {
+          activeTouch = e.touches[i];
+          break;
+        }
+      }
+      if (!activeTouch) return;
+
+      if (touchGravityActive) {
+        if (e.cancelable) {
+          e.preventDefault();
+        }
+        updatePointerFromClient(activeTouch.clientX, activeTouch.clientY);
+      } else if (touchTimer !== null) {
+        const dx = activeTouch.clientX - touchStartX;
+        const dy = activeTouch.clientY - touchStartY;
+        if (dx * dx + dy * dy > LONG_PRESS_MOVE_SLOP_SQ) {
+          // User is scrolling — cancel long-press so native scroll runs unimpeded
+          clearTouchTimer();
+          touchId = null;
+        }
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (touchId === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === touchId) {
+          endTouchGravity();
+          return;
+        }
+      }
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      if (touchGravityActive || touchTimer !== null) {
+        e.preventDefault();
+      }
     };
 
     const handleVisibilityChange = () => {
@@ -576,6 +697,11 @@ export default function PolygonAnimation() {
     canvas.addEventListener('pointermove', handlePointerMove, { passive: true });
     canvas.addEventListener('pointerleave', handlePointerLeave, { passive: true });
     canvas.addEventListener('pointercancel', handlePointerLeave, { passive: true });
+    canvas.addEventListener('touchstart', handleTouchStart, { passive: true });
+    canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
+    canvas.addEventListener('touchend', handleTouchEnd, { passive: true });
+    canvas.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+    canvas.addEventListener('contextmenu', handleContextMenu);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     reducedMotionQuery?.addEventListener?.('change', handleReducedMotionChange);
 
@@ -586,12 +712,19 @@ export default function PolygonAnimation() {
     return () => {
       stopLoop();
       stopAutoAdvance();
+      clearTouchTimer();
+      clearSuppressClickTimer();
       resizeObserver.disconnect();
       intersectionObserver.disconnect();
       window.removeEventListener('resize', updateSize);
       canvas.removeEventListener('pointermove', handlePointerMove);
       canvas.removeEventListener('pointerleave', handlePointerLeave);
       canvas.removeEventListener('pointercancel', handlePointerLeave);
+      canvas.removeEventListener('touchstart', handleTouchStart);
+      canvas.removeEventListener('touchmove', handleTouchMove);
+      canvas.removeEventListener('touchend', handleTouchEnd);
+      canvas.removeEventListener('touchcancel', handleTouchEnd);
+      canvas.removeEventListener('contextmenu', handleContextMenu);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       reducedMotionQuery?.removeEventListener?.('change', handleReducedMotionChange);
     };
