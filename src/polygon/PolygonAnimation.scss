@@ -2,6 +2,7 @@
   position: relative;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .polygon-animation-canvas {
@@ -9,6 +10,12 @@
   cursor: pointer;
   touch-action: pan-y;
   outline: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+
+  &:focus {
+    outline: none;
+  }
 
   &:focus-visible {
     outline: 2px solid currentColor;

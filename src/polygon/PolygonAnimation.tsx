@@ -467,15 +467,30 @@ export default function PolygonAnimation() {
       }, AUTO_ADVANCE_MS);
     }
 
-    function updateSize() {
-      const nextHeight = Math.max(0, window.innerHeight - container!.offsetTop);
-      container!.style.height = `${nextHeight}px`;
+    const finePointerQuery = window.matchMedia?.('(hover: hover) and (pointer: fine)');
 
+    function updateSize() {
       const nextWidth = container!.clientWidth;
-      if (nextWidth <= 0 || nextHeight <= 0) return;
+      if (nextWidth <= 0) return;
+
+      const isDesktopPointer = finePointerQuery?.matches ?? true;
+      const widthChanged = nextWidth !== width;
+
+      // On mobile/touch devices, scrolling hides/shows the browser address bar and changes
+      // window.innerHeight, which would resize the hero and jump scroll position after a fling.
+      // Only recompute height on initial mount, orientation/width changes, or desktop resize.
+      const nextHeight =
+        height === 0 || widthChanged || isDesktopPointer
+          ? Math.max(0, window.innerHeight - container!.offsetTop)
+          : height;
+
+      if (nextHeight <= 0) return;
+      if (nextWidth === width && nextHeight === height) return;
 
       width = nextWidth;
       height = nextHeight;
+      container!.style.height = `${height}px`;
+
       dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       canvas!.width = Math.round(width * dpr);
@@ -595,7 +610,12 @@ export default function PolygonAnimation() {
         role="button"
         tabIndex={0}
         aria-label="Interactive geometric background — click to advance W logo animation stages"
-        onClick={() => advanceStageRef.current()}
+        onClick={(e) => {
+          if (e.detail > 0) {
+            e.currentTarget.blur();
+          }
+          advanceStageRef.current();
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
