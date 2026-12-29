@@ -20,7 +20,7 @@ const LOGO_ALPHA_ANCHORED = 0.5;
 // Cursor gravity settings (in 0..100 viewBox units)
 const GRAVITY_RADIUS = 20; // Influence radius (~5 grid cells around cursor)
 const GRAVITY_RADIUS_SQ = GRAVITY_RADIUS * GRAVITY_RADIUS;
-const GRAVITY_MAX_OFFSET = 0.45; // Max distance a vertex shifts toward cursor (~5.5px on desktop)
+const GRAVITY_MAX_OFFSET = 0.35; // Max distance a vertex shifts toward cursor (~4.5px on desktop)
 // Peak of u * (1 - u)^2 is 4/27 at u = 1/3, so 27/4 normalizes the peak to GRAVITY_MAX_OFFSET
 const GRAVITY_PULL_SCALE = (6.75 * GRAVITY_MAX_OFFSET) / GRAVITY_RADIUS;
 
