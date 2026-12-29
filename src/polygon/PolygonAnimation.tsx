@@ -18,9 +18,11 @@ const LOGO_WIDTH_ANCHORED = 0.8;
 const LOGO_ALPHA_ANCHORED = 0.5;
 
 // Cursor gravity settings (in 0..100 viewBox units)
-const GRAVITY_RADIUS = 20;
+const GRAVITY_RADIUS = 12; // Influence radius (~3 grid cells around cursor)
 const GRAVITY_RADIUS_SQ = GRAVITY_RADIUS * GRAVITY_RADIUS;
-const GRAVITY_STRENGTH = 0.26;
+const GRAVITY_MAX_OFFSET = 0.2; // Max distance a vertex shifts toward cursor (~2.5px on desktop)
+// Peak of u * (1 - u)^2 is 4/27 at u = 1/3, so 27/4 normalizes the peak to GRAVITY_MAX_OFFSET
+const GRAVITY_PULL_SCALE = (6.75 * GRAVITY_MAX_OFFSET) / GRAVITY_RADIUS;
 
 type RGBA = readonly [number, number, number, number];
 
@@ -413,7 +415,7 @@ export default function PolygonAnimation() {
             if (distSq < GRAVITY_RADIUS_SQ && distSq > 0.0001) {
               const dist = Math.sqrt(distSq);
               const falloff = 1 - dist / GRAVITY_RADIUS;
-              const pull = falloff * falloff * GRAVITY_STRENGTH * gravityWeight;
+              const pull = falloff * falloff * GRAVITY_PULL_SCALE * gravityWeight;
               tx += dx * pull;
               ty += dy * pull;
             }
