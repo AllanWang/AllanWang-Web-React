@@ -20,7 +20,7 @@ const LOGO_ALPHA_ANCHORED = 0.5;
 // Cursor gravity settings (in 0..100 viewBox units)
 const GRAVITY_RADIUS = 20;
 const GRAVITY_RADIUS_SQ = GRAVITY_RADIUS * GRAVITY_RADIUS;
-const GRAVITY_STRENGTH = 0.52;
+const GRAVITY_STRENGTH = 0.26;
 
 type RGBA = readonly [number, number, number, number];
 
