@@ -1,0 +1,183 @@
+.notes-markdown {
+  line-height: 1.65;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  min-width: 0;
+  max-width: 100%;
+
+  pre {
+    overflow-x: auto;
+    max-width: 100%;
+    border-radius: 6px;
+    padding: 10px 14px;
+    margin: 10px 0;
+    line-height: 1.45;
+    font-size: 0.875rem;
+    background-color: rgba(127, 127, 127, 0.09);
+    border: 1px solid rgba(127, 127, 127, 0.22);
+
+    code,
+    code.hljs {
+      display: block;
+      background: transparent;
+      padding: 0;
+      margin: 0;
+      overflow-x: visible;
+      font-size: inherit;
+    }
+  }
+
+  code:not(pre code) {
+    padding: 2px 5px;
+    border-radius: 4px;
+    font-size: 0.88em;
+    background-color: rgba(127, 127, 127, 0.14);
+  }
+
+  table {
+    border-collapse: collapse;
+    margin: 12px 0;
+    display: block;
+    width: max-content;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  thead:empty {
+    display: none;
+  }
+
+  th,
+  td {
+    border: 1px solid rgba(127, 127, 127, 0.32);
+    padding: 6px 10px;
+    white-space: nowrap;
+  }
+
+  blockquote {
+    border-left: 4px solid rgba(127, 127, 127, 0.4);
+    margin: 12px 0;
+    padding: 4px 16px;
+    opacity: 0.88;
+  }
+
+  ol,
+  ul {
+    padding-left: 1.5rem;
+    margin: 8px 0;
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+
+  mjx-container {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+}
+
+.practice-markdown {
+  p:first-child {
+    margin-top: 0;
+  }
+
+  p:last-child {
+    margin-bottom: 0;
+  }
+
+  img {
+    display: block;
+    margin: 10px auto;
+    background-color: #ffffff;
+    padding: 8px;
+    border-radius: 6px;
+    max-height: 360px;
+    object-fit: contain;
+  }
+}
+
+/* Original Allan-Website Q&A slide layout (qa.scss) adapted for responsive light/dark themes */
+.qa-shell {
+  min-height: 70vh;
+  overflow-x: hidden;
+}
+
+.qa-row {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  overflow: hidden;
+  cursor: pointer;
+  border-radius: 6px;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.14);
+  transition: background-color 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+
+  &.selected {
+    background-color: rgba(127, 127, 127, 0.1);
+  }
+}
+
+.qa-question,
+.qa-answer {
+  box-sizing: border-box;
+  width: 50%;
+  flex: 0 0 50%;
+  min-width: 0;
+  padding: 0.75rem 1rem;
+  transition: transform 0.3s ease, opacity 0.3s ease;
+}
+
+.qa-question {
+  transform: translateX(50%);
+}
+
+.qa-answer {
+  transform: translateX(150%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.qa-row.shown {
+  .qa-question {
+    transform: translateX(0%);
+  }
+
+  .qa-answer {
+    transform: translateX(0%);
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* Mobile / narrow screens: full-width vertical reveal with zero horizontal overflow */
+@media (max-width: 899px) {
+  .qa-row {
+    flex-direction: column;
+    padding: 0.25rem 0;
+  }
+
+  .qa-question,
+  .qa-answer {
+    width: 100%;
+    flex: 1 1 auto;
+    transform: none !important;
+    padding: 0.75rem 0.85rem;
+  }
+
+  .qa-answer {
+    display: none;
+    border-top: 1px dashed rgba(127, 127, 127, 0.28);
+  }
+
+  .qa-row.shown .qa-answer {
+    display: block;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
