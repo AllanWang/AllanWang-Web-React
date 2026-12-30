@@ -99,7 +99,7 @@ public static int absoluteValue(int number) {
     {
       id: 'c202-6',
       section: 'True / False',
-      question: `* The following loop is invalid:
+      question: `\\* The following loop is invalid:
 
 \`\`\`java
 int i = 0;
@@ -124,18 +124,22 @@ while (i < 10) {
       sectionNote: 'More than one choice may be valid per question.',
       question: `Which of the following are examples of compile-time errors?
 
-a. Accessing an array at index \`-1\`
-b. Dividing an integer by \`0\`
-c. Passing an \`int\` value as input to a method that expects a \`double\` input argument
-d. Accessing a variable outside of its scope
-e. Omitting a semicolon at the end of a statement`,
+<ol type="a">
+  <li>Accessing an array at index <code>-1</code></li>
+  <li>Dividing an integer by <code>0</code></li>
+  <li>Passing an <code>int</code> value as input to a method that expects a <code>double</code> input argument</li>
+  <li>Accessing a variable outside of its scope</li>
+  <li>Omitting a semicolon at the end of a statement</li>
+</ol>`,
       answer: `**d, e**
 
 Compile-time errors are caught before running the program (syntax errors, scope violations, incompatible types).
 
-- **a.** Runtime error (\`ArrayIndexOutOfBoundsException\`)
-- **b.** Runtime error (\`ArithmeticException\`)
-- **c.** Valid — \`int\` widens automatically to \`double\` (the reverse requires a cast)`,
+<ol type="a">
+  <li>Runtime error (<code>ArrayIndexOutOfBoundsException</code>)</li>
+  <li>Runtime error (<code>ArithmeticException</code>)</li>
+  <li>Valid — <code>int</code> widens automatically to <code>double</code> (the reverse requires a cast)</li>
+</ol>`,
     },
     {
       id: 'c202-8',
@@ -240,7 +244,7 @@ Outer \`i\` takes values \`0, 2, 4\`:
     {
       id: 'c202-13',
       section: 'Short Answer',
-      question: `* What prints?
+      question: `\\* What prints?
 
 \`\`\`java
 public static void main(String[] args) {
@@ -262,7 +266,7 @@ Each index \`i\` copies \`a[i + 1]\`. By the final iteration (\`i = 5\`), \`a[0]
     {
       id: 'c202-14',
       section: 'Short Answer',
-      question: `* What prints?
+      question: `\\* What prints?
 
 \`\`\`java
 public static void main(String[] args) {
@@ -698,8 +702,9 @@ func:
     {
       id: 'c273-23',
       question: `Amdahl's Law`,
-      answer: `- Overall speedup is limited by the fraction of work $f$ actually accelerated by a component with speedup $k$:
-- $S = \\dfrac{1}{(1 - f) + f / k}$`,
+      answer: `Overall speedup is limited by the fraction of work $f$ actually accelerated by a component with speedup $k$:
+
+$$S = \\frac{1}{(1 - f) + f / k}$$`,
     },
   ],
 };

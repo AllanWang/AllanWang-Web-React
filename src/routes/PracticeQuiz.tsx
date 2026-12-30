@@ -1,21 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import {
-  Accordion,
-  AccordionDetails,
-  AccordionSummary,
-  Box,
-  Button,
-  Chip,
-  Container,
-  Divider,
-  Stack,
-  Typography,
-} from '@mui/material';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import ShuffleIcon from '@mui/icons-material/Shuffle';
-import RestartAltIcon from '@mui/icons-material/RestartAlt';
-import VisibilityIcon from '@mui/icons-material/Visibility';
-import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Box, Button, Container, Divider, Stack, Typography } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import { Link as RouterLink } from 'react-router-dom';
@@ -26,17 +10,8 @@ import rehypeMathjax from 'rehype-mathjax';
 import rehypeRaw from 'rehype-raw';
 import rehypeHighlight from 'rehype-highlight';
 import { AllanHelmet } from '../common/Helmet';
-import { PracticeQuestion, PracticeQuizConfig } from './PracticeQuizData';
+import { PracticeQuizConfig } from './PracticeQuizData';
 import './Notes.scss';
-
-function shuffleArray<T>(items: readonly T[]): T[] {
-  const copy = items.slice();
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
 
 function QuizMarkdown(props: { content: string }) {
   return (
@@ -68,23 +43,106 @@ type PracticeQuizProps = {
   notesPath?: string;
 };
 
+/**
+ * Interactive Q&A layout faithfully ported from AllanWang/Allan-Website (qa.php / qa.ts / qa.scss):
+ * - Up/Down arrows navigate between questions (Shift + Up/Down jumps to first/last)
+ * - Left/Right arrows reveal/hide the selected answer (Shift + Left/Right reveals/hides all)
+ * - Clicking a row selects it and toggles its answer with the side-by-side slide animation on desktop
+ *   and a clean full-width reveal on mobile.
+ */
 export default function PracticeQuiz({ quiz, notesPath }: PracticeQuizProps) {
-  const [shuffled, setShuffled] = useState(false);
-  const [order, setOrder] = useState<readonly PracticeQuestion[]>(quiz.questions);
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const questions = quiz.questions;
+  const totalCount = questions.length;
 
-  // Reset state if user navigates directly between different quizzes
-  const quizId = quiz.courseId;
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
+  const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+
+  // Reset state when switching between course quizzes
   useEffect(() => {
-    setOrder(quiz.questions);
-    setShuffled(false);
-    setExpandedIds(new Set());
-  }, [quizId, quiz.questions]);
+    setSelectedIndex(0);
+    setRevealedIds(new Set());
+  }, [quiz.courseId]);
 
-  const allExpanded = expandedIds.size === order.length && order.length > 0;
+  const selectIndex = useCallback(
+    (nextIndex: number, scrollToRow = true) => {
+      if (nextIndex < 0 || nextIndex >= totalCount) return;
+      setSelectedIndex(nextIndex);
+      if (scrollToRow) {
+        rowRefs.current[nextIndex]?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+        });
+      }
+    },
+    [totalCount]
+  );
 
-  const toggleItem = (id: string) => {
-    setExpandedIds((prev) => {
+  // Keyboard shortcuts matching original qa.ts
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+
+      switch (e.key) {
+        case 'ArrowLeft': {
+          e.preventDefault();
+          if (e.shiftKey) {
+            setRevealedIds(new Set(questions.map((q) => q.id)));
+          } else {
+            const currentId = questions[selectedIndex]?.id;
+            if (!currentId) return;
+            setRevealedIds((prev) => {
+              if (prev.has(currentId)) return prev;
+              const next = new Set(prev);
+              next.add(currentId);
+              return next;
+            });
+          }
+          break;
+        }
+        case 'ArrowRight': {
+          e.preventDefault();
+          if (e.shiftKey) {
+            setRevealedIds(new Set());
+          } else {
+            const currentId = questions[selectedIndex]?.id;
+            if (!currentId) return;
+            setRevealedIds((prev) => {
+              if (!prev.has(currentId)) return prev;
+              const next = new Set(prev);
+              next.delete(currentId);
+              return next;
+            });
+          }
+          break;
+        }
+        case 'ArrowUp': {
+          e.preventDefault();
+          selectIndex(e.shiftKey ? 0 : selectedIndex - 1);
+          break;
+        }
+        case 'ArrowDown': {
+          e.preventDefault();
+          selectIndex(e.shiftKey ? totalCount - 1 : selectedIndex + 1);
+          break;
+        }
+        default:
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [questions, selectedIndex, selectIndex, totalCount]);
+
+  const handleRowClick = (index: number, id: string, e: React.MouseEvent<HTMLDivElement>) => {
+    // Allow normal link clicks inside questions/answers without toggling the card
+    if ((e.target as HTMLElement)?.closest('a')) return;
+    selectIndex(index, false);
+    setRevealedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -92,38 +150,14 @@ export default function PracticeQuiz({ quiz, notesPath }: PracticeQuizProps) {
     });
   };
 
-  const toggleAll = () => {
-    if (allExpanded) {
-      setExpandedIds(new Set());
-    } else {
-      setExpandedIds(new Set(order.map((q) => q.id)));
-    }
-  };
-
-  const handleShuffle = () => {
-    setOrder(shuffleArray(quiz.questions));
-    setShuffled(true);
-    setExpandedIds(new Set());
-  };
-
-  const handleResetOrder = () => {
-    setOrder(quiz.questions);
-    setShuffled(false);
-  };
-
   let lastSection: string | undefined;
 
   return (
-    <Container maxWidth="md" sx={{ py: 4 }}>
+    <Container maxWidth="lg" sx={{ py: 4 }}>
       <AllanHelmet title={`${quiz.courseLabel} Practice`} theme="red" />
 
       <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ mb: 2 }}>
-        <Button
-          component={RouterLink}
-          to="/notes"
-          size="small"
-          startIcon={<ArrowBackIcon />}
-        >
+        <Button component={RouterLink} to="/notes" size="small" startIcon={<ArrowBackIcon />}>
           All Notes
         </Button>
         {notesPath && (
@@ -138,117 +172,72 @@ export default function PracticeQuiz({ quiz, notesPath }: PracticeQuizProps) {
         )}
       </Stack>
 
-      <Typography variant="h4" gutterBottom>
-        {quiz.title}
-      </Typography>
-      <Typography variant="subtitle1" color="text.secondary">
-        {quiz.subtitle}
-      </Typography>
-      {quiz.note && (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          {quiz.note}
+      <Box sx={{ textAlign: 'center', mb: 3 }}>
+        <Typography variant="h4" gutterBottom>
+          {quiz.title}
         </Typography>
-      )}
+        <Typography variant="subtitle1" color="text.secondary">
+          {quiz.subtitle}
+        </Typography>
+        <Divider sx={{ my: 2 }} />
+        <Typography variant="body2" color="text.secondary">
+          Use &uarr; &darr; to navigate through questions; use &larr; &rarr; to show/hide answers.
+          <br />
+          Hold Shift and use arrows to jump to the top/bottom or show/hide all answers.
+          <br />
+          Click a question to jump to it and show/hide the answer.
+        </Typography>
+        {quiz.note && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            {quiz.note}
+          </Typography>
+        )}
+      </Box>
 
-      <Divider sx={{ my: 2 }} />
-
-      <Stack
-        direction="row"
-        spacing={1}
-        alignItems="center"
-        justifyContent="space-between"
-        flexWrap="wrap"
-        sx={{ mb: 3, gap: 1 }}
-      >
-        <Stack direction="row" spacing={1} flexWrap="wrap" sx={{ gap: 1 }}>
-          <Button
-            variant="outlined"
-            size="small"
-            startIcon={allExpanded ? <VisibilityOffIcon /> : <VisibilityIcon />}
-            onClick={toggleAll}
-          >
-            {allExpanded ? 'Hide All Answers' : 'Show All Answers'}
-          </Button>
-          <Button
-            variant="outlined"
-            size="small"
-            startIcon={<ShuffleIcon />}
-            onClick={handleShuffle}
-          >
-            Shuffle
-          </Button>
-          {shuffled && (
-            <Button
-              variant="text"
-              size="small"
-              startIcon={<RestartAltIcon />}
-              onClick={handleResetOrder}
-            >
-              Reset Order
-            </Button>
-          )}
-        </Stack>
-        <Chip
-          size="small"
-          variant="outlined"
-          label={`${expandedIds.size} / ${order.length} revealed`}
-        />
-      </Stack>
-
-      <Box className="practice-quiz">
-        {order.map((item, idx) => {
-          const showSectionHeader = !shuffled && item.section && item.section !== lastSection;
+      <Box className="qa-shell">
+        {questions.map((item, idx) => {
+          const showSectionHeader = item.section && item.section !== lastSection;
           if (item.section) lastSection = item.section;
-          const isExpanded = expandedIds.has(item.id);
+          const isSelected = idx === selectedIndex;
+          const isShown = revealedIds.has(item.id);
 
           return (
             <React.Fragment key={item.id}>
               {showSectionHeader && (
-                <Box sx={{ mt: idx === 0 ? 0 : 4, mb: 1.5 }}>
-                  <Typography variant="h6">{item.section}</Typography>
+                <Box sx={{ mt: idx === 0 ? 1 : 4, mb: 1.5 }}>
+                  <Typography variant="h5">{item.section}</Typography>
                   {item.sectionNote && (
                     <Typography variant="body2" color="text.secondary">
                       {item.sectionNote}
                     </Typography>
                   )}
+                  <Divider sx={{ mt: 1 }} />
                 </Box>
               )}
-              <Accordion
-                variant="outlined"
-                expanded={isExpanded}
-                onChange={() => toggleItem(item.id)}
-                sx={{
-                  mb: 1.5,
-                  '&:before': { display: 'none' },
+
+              <Box
+                ref={(el: HTMLDivElement | null) => {
+                  rowRefs.current[idx] = el;
                 }}
+                id={`q-${idx + 1}`}
+                className={`qa-row${isSelected ? ' selected' : ''}${isShown ? ' shown' : ''}`}
+                onClick={(e) => handleRowClick(idx, item.id, e)}
               >
-                <AccordionSummary
-                  expandIcon={<ExpandMoreIcon />}
-                  sx={{ alignItems: 'flex-start' }}
-                >
-                  <Box sx={{ width: '100%', pr: 1 }}>
-                    <Typography
-                      variant="overline"
-                      color="text.secondary"
-                      sx={{ display: 'block', lineHeight: 1.4 }}
-                    >
-                      Question {idx + 1}
-                    </Typography>
-                    <QuizMarkdown content={item.question} />
-                  </Box>
-                </AccordionSummary>
-                <AccordionDetails sx={{ pt: 0 }}>
-                  <Divider sx={{ mb: 2 }} />
+                <Box className="qa-question">
                   <Typography
-                    variant="overline"
-                    color="primary"
-                    sx={{ display: 'block', lineHeight: 1.4 }}
+                    component="span"
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{ fontWeight: 600, mb: 0.5, display: 'block' }}
                   >
-                    Answer
+                    {idx + 1}.
                   </Typography>
+                  <QuizMarkdown content={item.question} />
+                </Box>
+                <Box className="qa-answer" aria-hidden={!isShown}>
                   <QuizMarkdown content={item.answer} />
-                </AccordionDetails>
-              </Accordion>
+                </Box>
+              </Box>
             </React.Fragment>
           );
         })}

@@ -208,8 +208,8 @@ const courseList: readonly NoteInfo[] = [
     subpath: 'Math-323',
     main: { slug: 'notes', label: 'Notes' },
     externalResources: [
-      { label: 'Notes', url: `${githubBlobBaseUrl}/Math-323/notes.pdf`, isPdf: true },
-      { label: 'Final', url: `${githubBlobBaseUrl}/Math-323/final.pdf`, isPdf: true },
+      { label: 'Notes PDF', url: `${githubBlobBaseUrl}/Math-323/notes.pdf`, isPdf: true },
+      { label: 'Final PDF', url: `${githubBlobBaseUrl}/Math-323/final.pdf`, isPdf: true },
     ],
   },
   {
@@ -449,12 +449,12 @@ export function NotesIndex() {
       </Stack>
 
       <TableContainer component={Paper} variant="outlined">
-        <Table>
+        <Table size="small" sx={{ '& th, & td': { px: { xs: 1.25, sm: 2 } } }}>
           <TableHead>
             <TableRow>
-              <TableCell sx={{ fontWeight: 600, width: '22%' }}>Course</TableCell>
+              <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>Course</TableCell>
               <TableCell sx={{ fontWeight: 600 }}>Notes &amp; Practice</TableCell>
-              <TableCell align="right" sx={{ fontWeight: 600, width: '16%' }}>
+              <TableCell align="right" sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                 GitHub
               </TableCell>
             </TableRow>
@@ -481,25 +481,27 @@ function NoteInfoIndex(props: { info: NoteInfo }) {
     <TableRow hover>
       <TableCell sx={{ fontWeight: 500, whiteSpace: 'nowrap' }}>{info.label}</TableCell>
       <TableCell>
-        <Stack direction="row" alignItems="center" flexWrap="wrap" sx={{ gap: 1 }}>
+        <Stack direction="row" alignItems="center" flexWrap="wrap" sx={{ gap: 0.75, py: 0.5 }}>
           {info.main && (
-            <MuiLink component={RouterLink} to={`/notes/${info.url}`} underline="hover">
-              {info.main.label}
-            </MuiLink>
+            <Chip
+              component={RouterLink}
+              to={`/notes/${info.url}`}
+              label={info.main.label}
+              size="small"
+              variant="outlined"
+              clickable
+            />
           )}
           {info.extras?.map((extra) => (
-            <React.Fragment key={extra.slug}>
-              <Typography component="span" color="text.secondary" aria-hidden="true">
-                &bull;
-              </Typography>
-              <MuiLink
-                component={RouterLink}
-                to={`/notes/${info.url}/${extra.slug}`}
-                underline="hover"
-              >
-                {extra.label}
-              </MuiLink>
-            </React.Fragment>
+            <Chip
+              key={extra.slug}
+              component={RouterLink}
+              to={`/notes/${info.url}/${extra.slug}`}
+              label={extra.label}
+              size="small"
+              variant="outlined"
+              clickable
+            />
           ))}
           {info.hasPractice && (
             <Chip
