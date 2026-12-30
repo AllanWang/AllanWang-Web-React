@@ -1,0 +1,62 @@
+.notes-markdown {
+  line-height: 1.65;
+  overflow-wrap: break-word;
+
+  pre {
+    overflow-x: auto;
+    border-radius: 6px;
+    padding: 12px 14px;
+    margin: 12px 0;
+  }
+
+  code:not(pre code) {
+    padding: 2px 5px;
+    border-radius: 4px;
+    font-size: 0.9em;
+    background-color: rgba(127, 127, 127, 0.14);
+  }
+
+  table {
+    border-collapse: collapse;
+    margin: 12px 0;
+    max-width: 100%;
+    overflow-x: auto;
+    display: block;
+  }
+
+  th,
+  td {
+    border: 1px solid rgba(127, 127, 127, 0.35);
+    padding: 6px 12px;
+  }
+
+  blockquote {
+    border-left: 4px solid rgba(127, 127, 127, 0.4);
+    margin: 12px 0;
+    padding: 4px 16px;
+    opacity: 0.88;
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+}
+
+.practice-markdown {
+  p:first-child {
+    margin-top: 0;
+  }
+
+  p:last-child {
+    margin-bottom: 0;
+  }
+
+  img {
+    display: block;
+    margin: 12px auto;
+    background-color: #ffffff;
+    padding: 8px;
+    border-radius: 6px;
+  }
+}
