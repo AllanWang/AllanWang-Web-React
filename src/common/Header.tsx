@@ -4,11 +4,14 @@ import InputBase from "@mui/material/InputBase";
 import { styled, alpha, useTheme } from "@mui/material/styles";
 import Toolbar from "@mui/material/Toolbar";
 import SearchIcon from '@mui/icons-material/Search';
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import useScrollTrigger from '@mui/material/useScrollTrigger';
 import Logo from "./Logo";
 import Slide from "@mui/material/Slide";
-import { Button } from "@mui/material";
+import { Button, IconButton, Tooltip } from "@mui/material";
 import { useNavigate } from "react-router-dom";
+import { useColorMode } from "./Theme";
 
 const Search = styled('div')(({ theme }) => ({
   position: 'relative',
@@ -90,6 +93,8 @@ function AppBarItem(prop: AppBarItemProp) {
 
 function NavAppBar() {
   const theme = useTheme();
+  const { mode, toggleColorMode } = useColorMode();
+  const toggleLabel = mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
 
   return (
     <Box sx={{ flexGrow: 1 }}>
@@ -121,6 +126,16 @@ function NavAppBar() {
                 ))
               }
             </Box>
+
+            <Tooltip title={toggleLabel}>
+              <IconButton
+                onClick={toggleColorMode}
+                color="inherit"
+                aria-label={toggleLabel}
+              >
+                {mode === 'dark' ? <LightModeOutlinedIcon /> : <DarkModeOutlinedIcon />}
+              </IconButton>
+            </Tooltip>
           </Toolbar>
         </AppBar>
       </HideOnScroll>

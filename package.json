@@ -3,37 +3,36 @@
   "version": "0.1.0",
   "private": true,
   "dependencies": {
-    "@emotion/react": "^11.7.1",
-    "@emotion/styled": "^11.6.0",
-    "@mui/icons-material": "^5.2.5",
-    "@mui/material": "^5.2.8",
-    "@testing-library/jest-dom": "^5.16.1",
-    "@testing-library/react": "^12.1.2",
-    "@testing-library/user-event": "^13.5.0",
-    "delaunator": "^5.0.0",
-    "highlight.js": "^11.4.0",
-    "react": "^17.0.2",
-    "react-dom": "^17.0.2",
-    "react-helmet-async": "^1.3.0",
-    "react-markdown": "^8.0.0",
-    "react-router-dom": "^6.2.1",
-    "react-scripts": "^5.0.0",
-    "react-spring": "^9.4.3",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "@mui/icons-material": "^5.18.0",
+    "@mui/material": "^5.18.0",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^14.3.1",
+    "@testing-library/user-event": "^14.6.15",
+    "delaunator": "^5.1.0",
+    "highlight.js": "^11.13.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-helmet-async": "^2.0.5",
+    "react-markdown": "^8.0.7",
+    "react-router-dom": "^6.30.6",
+    "react-scripts": "^5.0.1",
     "rehype-highlight": "^5.0.2",
-    "rehype-mathjax": "^4.0.2",
+    "rehype-mathjax": "^4.0.3",
     "rehype-raw": "^6.1.1",
     "remark-gfm": "^3.0.1",
     "remark-math": "^5.1.1",
-    "sass": "^1.48.0",
-    "typescript": "^4.5.4",
-    "web-vitals": "^2.1.3"
+    "sass": "^1.109.0",
+    "typescript": "^4.9.5",
+    "web-vitals": "^2.1.4"
   },
   "devDependencies": {
-    "@types/delaunator": "^5.0.0",
-    "@types/jest": "^27.4.0",
-    "@types/node": "^16.11.20",
-    "@types/react": "^17.0.38",
-    "@types/react-dom": "^17.0.11"
+    "@types/delaunator": "^5.0.3",
+    "@types/jest": "^27.5.2",
+    "@types/node": "^22.0.0",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5"
   },
   "scripts": {
     "start": "react-scripts start",
@@ -58,5 +57,8 @@
       "last 1 firefox version",
       "last 1 safari version"
     ]
+  },
+  "overrides": {
+    "mathjax-full": "3.2.0"
   }
 }

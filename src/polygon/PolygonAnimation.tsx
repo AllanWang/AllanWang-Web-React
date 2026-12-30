@@ -164,16 +164,24 @@ export default function PolygonAnimation() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const theme = useTheme();
 
-  const colorsRef = useRef<{ base: RGBA; accent: RGBA }>({
+  const isDark = theme.palette.mode === 'dark';
+  const colorsRef = useRef<{ base: RGBA; accent: RGBA; isDark: boolean }>({
     base: parseColor(theme.palette.text.secondary),
     accent: parseColor(theme.palette.primary.main),
+    isDark,
   });
   colorsRef.current = {
     base: parseColor(theme.palette.text.secondary),
     accent: parseColor(theme.palette.primary.main),
+    isDark,
   };
 
   const advanceStageRef = useRef<() => void>(() => {});
+  const redrawRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    redrawRef.current();
+  }, [theme]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -266,7 +274,11 @@ export default function PolygonAnimation() {
     function drawFrame() {
       if (!ctx || width <= 0 || height <= 0) return;
 
-      const { base, accent } = colorsRef.current;
+      const { base, accent, isDark: darkMode } = colorsRef.current;
+      const edgeAlpha = darkMode ? 0.14 : EDGE_ALPHA;
+      const dotScale = darkMode ? 1.08 : 1;
+      const logoOuterAlpha = darkMode ? 0.65 : LOGO_ALPHA_ANCHORED;
+      const logoInnerAlpha = darkMode ? 0.72 : LOGO_ALPHA_ANCHORED;
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas!.width, canvas!.height);
@@ -277,8 +289,8 @@ export default function PolygonAnimation() {
       // 1. Batched background Delaunay edges (1 draw call)
       ctx.beginPath();
       ctx.lineWidth = EDGE_WIDTH;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = rgbaString(base, EDGE_ALPHA);
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = rgbaString(base, edgeAlpha);
       for (let k = 0; k < visibleEdges.length; k++) {
         const e = visibleEdges[k];
         const p1 = engine.edgeP1[e];
@@ -292,7 +304,7 @@ export default function PolygonAnimation() {
       const dotRadius = Math.max(DOT_RADIUS_VIEWBOX, 0.8 / scale);
 
       ctx.beginPath();
-      ctx.fillStyle = rgbaString(base, DOT_ALPHA_DEFAULT);
+      ctx.fillStyle = rgbaString(base, DOT_ALPHA_DEFAULT * dotScale);
       let hasSettledAnchoredDots = false;
       let hasTransitioningDots = false;
 
@@ -314,7 +326,7 @@ export default function PolygonAnimation() {
 
       if (hasSettledAnchoredDots) {
         ctx.beginPath();
-        ctx.fillStyle = rgbaString(base, DOT_ALPHA_ANCHORED);
+        ctx.fillStyle = rgbaString(base, DOT_ALPHA_ANCHORED * dotScale);
         for (let k = 0; k < visiblePoints.length; k++) {
           const i = visiblePoints[k];
           if (engine.dotAlpha[i] <= DOT_ALPHA_ANCHORED + 0.015) {
@@ -335,7 +347,7 @@ export default function PolygonAnimation() {
             const x = engine.curX[i];
             const y = engine.curY[i];
             ctx.beginPath();
-            ctx.fillStyle = rgbaString(base, alpha);
+            ctx.fillStyle = rgbaString(base, alpha * dotScale);
             ctx.arc(x, y, dotRadius, 0, TWO_PI);
             ctx.fill();
           }
@@ -351,7 +363,8 @@ export default function PolygonAnimation() {
         const p = engine.lineProgress[l];
         const isInner = l === 1 || l === 2;
         const lineWidth = EDGE_WIDTH + (LOGO_WIDTH_ANCHORED - EDGE_WIDTH) * p;
-        const lineAlpha = EDGE_ALPHA + (LOGO_ALPHA_ANCHORED - EDGE_ALPHA) * p;
+        const targetAlpha = isInner ? logoInnerAlpha : logoOuterAlpha;
+        const lineAlpha = edgeAlpha + (targetAlpha - edgeAlpha) * p;
 
         ctx.beginPath();
         ctx.lineWidth = lineWidth;
@@ -368,6 +381,8 @@ export default function PolygonAnimation() {
         ctx.stroke();
       }
     }
+
+    redrawRef.current = drawFrame;
 
     function step(now: number) {
       rafId = null;
